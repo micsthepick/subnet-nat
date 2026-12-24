@@ -369,6 +369,8 @@ class Nat:
         s = None
         try:
             s = self.sock(socket.SOCK_STREAM)
+            # Without this, small writes wait a VPN round trip for the previous ACK.
+            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             await asyncio.wait_for(asyncio.get_running_loop().sock_connect(
                 s, (self.out(dst), self.remap.get((dst, dport), dport))), 30)
         except (OSError, asyncio.TimeoutError) as e:
@@ -403,6 +405,8 @@ class Nat:
         w2 = None
         try:
             r2, w2 = await asyncio.open_connection(sock=f["sock"])
+            writer.get_extra_info("socket").setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             await asyncio.gather(self.pump(reader, w2, writer), self.pump(r2, writer, w2))
         except OSError:
             pass
