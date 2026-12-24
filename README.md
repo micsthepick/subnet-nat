@@ -65,3 +65,7 @@ It creates a virtual interface (utun, TUN or Wintun) and routes the local range 
 ```bash
 sudo python3 tests/e2e.py
 ```
+
+## Licence
+
+[MIT](LICENSE). Wintun is separate software with its own licence and is not included here.
