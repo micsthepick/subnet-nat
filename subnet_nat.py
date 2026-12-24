@@ -11,6 +11,7 @@ import subprocess, sys, threading, time
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 ME, PEER = "10.99.77.1", "10.99.77.2"   # private addresses for our own interface
 MTU = 9000
+HALF_OPEN = 600                         # seconds to wait for a reply after one side finishes
 FIN, SYN, RST, ACK = 1, 2, 4, 16
 
 
@@ -402,12 +403,18 @@ class Nat:
             writer.transport.abort()
             return
         f["used"] = f["active"] = True
+        # asyncio only keeps a weak reference to this task, so without our own it can
+        # be thrown away while waiting for a reply, which drops the connection.
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
         w2 = None
         try:
             r2, w2 = await asyncio.open_connection(sock=f["sock"])
             writer.get_extra_info("socket").setsockopt(
                 socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            await asyncio.gather(self.pump(reader, w2, writer), self.pump(r2, writer, w2))
+            f["ends"] = (writer, w2)
+            await asyncio.gather(self.pump(reader, w2, writer, f), self.pump(r2, writer, w2, f))
         except OSError:
             pass
         finally:
@@ -416,11 +423,12 @@ class Nat:
                 if w:
                     w.close()
 
-    async def pump(self, reader, writer, other):
+    async def pump(self, reader, writer, other, f):
         try:
             while data := await reader.read(262144):
                 writer.write(data)
                 await writer.drain()
+            f["half"] = True
             if writer.can_write_eof():
                 writer.write_eof()
         except OSError:
@@ -505,6 +513,10 @@ class Nat:
             for f in [f for f in self.by_port.values() if not f["active"]
                       and (f["sock"] or f["used"]) and now - f["seen"] > 60]:
                 self.drop(f)
+            for f in list(self.by_port.values()):   # one side finished, the other silent
+                if f["active"] and f.get("half") and now - f["seen"] > HALF_OPEN:
+                    for w in f["ends"]:
+                        w.transport.abort()
             for k in [k for k, f in self.udp.items() if now - f["seen"] > 180]:
                 s = self.udp.pop(k)["sock"]
                 asyncio.get_running_loop().remove_reader(s)
