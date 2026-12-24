@@ -1,0 +1,34 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get Wintun
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wintun.zip
+          $hash = (Get-FileHash wintun.zip -Algorithm SHA256).Hash
+          if ($hash -ne "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51") { throw "Unexpected Wintun hash $hash" }
+          Expand-Archive wintun.zip -DestinationPath .
+          Copy-Item wintun/bin/amd64/wintun.dll .
+      - name: End-to-end test (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/e2e.py
+      - name: End-to-end test
+        if: runner.os != 'Windows'
+        run: sudo "$(which python)" tests/e2e.py

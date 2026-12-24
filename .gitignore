@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+wintun*
+.DS_Store
